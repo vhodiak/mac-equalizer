@@ -49,7 +49,7 @@ struct EqualizerPanel: View {
             Toggle("", isOn: Binding(get: { eq.isEnabled }, set: { eq.isEnabled = $0 }))
                 .toggleStyle(.switch)
                 .labelsHidden()
-                .help(eq.isEnabled ? "Turn equalizer off (bypass)" : "Turn equalizer on")
+                .help((eq.isEnabled ? "Turn equalizer off (bypass)" : "Turn equalizer on") + (eq.bypassShortcut.map { " – \($0)" } ?? ""))
         }
     }
 
@@ -141,6 +141,17 @@ struct EqualizerPanel: View {
                 .controlSize(.small)
                 .help("Lower the preamp just enough to prevent clipping")
             Spacer()
+            Button { eq.undo() } label: { Image(systemName: "arrow.uturn.backward") }
+                .buttonStyle(.borderless)
+                .keyboardShortcut("z", modifiers: .command)
+                .disabled(!eq.canUndo)
+                .help("Undo (⌘Z)")
+            Button { eq.redo() } label: { Image(systemName: "arrow.uturn.forward") }
+                .buttonStyle(.borderless)
+                .keyboardShortcut("z", modifiers: [.command, .shift])
+                .disabled(!eq.canRedo)
+                .help("Redo (⇧⌘Z)")
+            abButton
             Button { eq.resetBands() } label: { Image(systemName: "arrow.counterclockwise") }
                 .buttonStyle(.borderless)
                 .help("Reset all bands to 0 dB")
@@ -152,11 +163,37 @@ struct EqualizerPanel: View {
         }
     }
 
+    /// "A/B" when idle; while comparing shows the playing slot, with a ✓ to keep it.
+    @ViewBuilder private var abButton: some View {
+        if let slot = eq.abSlot {
+            HStack(spacing: 2) {
+                Button(slot == "A" ? "A ▸ B" : "B ▸ A") { eq.toggleAB() }
+                    .keyboardShortcut("b", modifiers: .command)
+                    .help("Hearing \(slot). Switch to the other setting (⌘B)")
+                Button { eq.endAB() } label: { Image(systemName: "checkmark") }
+                    .help("Keep \(slot) and stop comparing")
+            }
+            .buttonStyle(.borderless)
+            .font(.caption.weight(.semibold))
+        } else {
+            Button("A/B") { eq.toggleAB() }
+                .buttonStyle(.borderless)
+                .font(.caption.weight(.semibold))
+                .keyboardShortcut("b", modifiers: .command)
+                .help("Compare: copy the current setting to B, tweak it, then flip back and forth (⌘B)")
+        }
+    }
+
     private var moreOptions: some View {
         VStack(alignment: .leading, spacing: 6) {
             Divider()
             Toggle("Switch presets automatically with output device",
                    isOn: Binding(get: { eq.followDeviceProfiles }, set: { eq.followDeviceProfiles = $0 }))
+            if let shortcut = eq.bypassShortcut {
+                Text("Turn the equalizer on/off from anywhere: \(shortcut)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             Toggle("Launch at login",
                    isOn: Binding(get: { eq.launchAtLogin }, set: { eq.launchAtLogin = $0 }))
             HStack {
