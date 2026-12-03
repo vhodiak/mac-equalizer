@@ -139,3 +139,7 @@ open Package.swift           # відкрити в Xcode
 ## Подяки
 
 Профілі навушників надає проєкт [AutoEq](https://github.com/jaakkopasanen/AutoEq) Яакко Пасанена, на основі вимірювань oratory1990, crinacle, Rtings та інших.
+
+## Ліцензія
+
+[MIT](LICENSE). Профілі навушників AutoEq поширюються за ліцензією самого проєкту AutoEq.
