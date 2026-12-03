@@ -34,6 +34,12 @@ scripts/test.sh               # з повним Xcode це просто `swift t
 
 Скрипт потрібен, коли встановлені лише Command Line Tools: XCTest там немає, а SwiftPM не додає шлях до `Testing.framework`, тож скрипт передає його явно.
 
+Щоб macOS не питала дозвіл на аудіо після кожної перезбірки, один раз створіть локальний сертифікат підпису (build-app.sh підхопить його сам):
+
+```bash
+scripts/create-signing-cert.sh
+```
+
 Встановити або оновити до останньої версії з `main` (у /Applications, з перезапуском):
 
 ```bash
