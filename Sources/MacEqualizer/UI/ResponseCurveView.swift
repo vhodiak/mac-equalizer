@@ -1,7 +1,7 @@
 import EQCore
 import SwiftUI
 
-/// Draws the combined EQ response (20 Hz–20 kHz, log scale, ±12 dB).
+/// Draws the combined response of the bands (20 Hz–20 kHz, log scale), excluding preamp.
 struct ResponseCurveView: View {
     let preset: EQPreset
     private let dbRange = 15.0
@@ -20,7 +20,8 @@ struct ResponseCurveView: View {
             for i in 0...points {
                 let t = Double(i) / Double(points)
                 let f = pow(10, logMin + t * (logMax - logMin))
-                let db = max(min(preset.responseDB(at: f), dbRange), -dbRange)
+                // Bands only: the curve lines up with the sliders; preamp is shown separately.
+                let db = max(min(preset.responseDB(at: f) - preset.preamp, dbRange), -dbRange)
                 let p = CGPoint(x: t * size.width, y: size.height / 2 * (1 - db / dbRange))
                 if i == 0 { curve.move(to: p) } else { curve.addLine(to: p) }
             }
