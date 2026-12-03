@@ -23,10 +23,12 @@ open build/Equalizer.app
 
 При першому запуску macOS попросить дозвіл на запис системного аудіо: **System Settings › Privacy & Security › Screen & System Audio Recording**. Звук обробляється локально і нікуди не записується.
 
-Тести ядра DSP:
+Тести ядра DSP (Swift Testing):
 
 ```bash
-swift test
+scripts/test.sh               # з повним Xcode це просто `swift test`
 ```
+
+Скрипт потрібен, коли встановлені лише Command Line Tools: XCTest там немає, а SwiftPM не додає шлях до `Testing.framework`, тож скрипт передає його явно.
 
 Відкрити в Xcode: `open Package.swift`.
