@@ -182,6 +182,15 @@ final class EqualizerController: ObservableObject {
         abSlot = nil
     }
 
+    /// Stores an imported preset (file or AutoEQ), switches to it and optionally
+    /// remembers it for the current output device.
+    func addImported(_ preset: EQPreset, bindToActiveDevice: Bool = false) {
+        let added = settings.addUserPreset(preset)
+        apply(added)
+        if bindToActiveDevice { bindCurrentPresetToActiveDevice() }
+        scheduleSave()
+    }
+
     func deletePreset(_ preset: EQPreset) {
         guard !preset.isBuiltIn else { return }
         settings.deleteUserPreset(id: preset.id)

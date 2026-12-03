@@ -48,6 +48,24 @@ public struct EQSettings: Codable, Equatable, Sendable {
         return new
     }
 
+    /// Adds an imported preset, renaming it ("Name 2", "Name 3"…) if the name is taken.
+    @discardableResult
+    public mutating func addUserPreset(_ preset: EQPreset) -> EQPreset {
+        var new = preset
+        new.isBuiltIn = false
+        if allPresets.contains(where: { $0.id == new.id }) { new.id = UUID() }
+        let base = preset.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        var name = base.isEmpty ? "Imported" : base
+        var n = 2
+        while allPresets.contains(where: { $0.name == name }) {
+            name = "\(base) \(n)"
+            n += 1
+        }
+        new.name = name
+        userPresets.append(new)
+        return new
+    }
+
     public mutating func deleteUserPreset(id: UUID) {
         userPresets.removeAll { $0.id == id }
         deviceProfiles = deviceProfiles.filter { $0.value != id }
