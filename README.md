@@ -34,4 +34,12 @@ scripts/test.sh               # з повним Xcode це просто `swift t
 
 Скрипт потрібен, коли встановлені лише Command Line Tools: XCTest там немає, а SwiftPM не додає шлях до `Testing.framework`, тож скрипт передає його явно.
 
+DMG-інсталятор:
+
+```bash
+scripts/make-dmg.sh           # build/Equalizer-<версія>.dmg
+```
+
+Для публічного розповсюдження задайте `SIGN_IDENTITY` (Developer ID) і `NOTARY_PROFILE` (профіль `xcrun notarytool`).
+
 Відкрити в Xcode: `open Package.swift`.
