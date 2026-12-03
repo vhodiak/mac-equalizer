@@ -1,0 +1,193 @@
+import EQCore
+import SwiftUI
+
+/// The whole UI: one compact popover from the menu bar.
+///
+/// Layout, top to bottom:
+///   header   – on/off switch, current output device
+///   presets  – one menu to pick / save / delete
+///   curve    – live frequency response behind the sliders
+///   sliders  – 10 vertical gain sliders (click a label for frequency/Q/type)
+///   footer   – preamp, reset, more options
+struct EqualizerPanel: View {
+    @EnvironmentObject private var eq: EqualizerController
+    @State private var showingSave = false
+    @State private var newPresetName = ""
+    @State private var showingMore = false
+
+    var body: some View {
+        VStack(spacing: 12) {
+            header
+            if let error = eq.lastError { errorBanner(error) }
+            presetRow
+            ZStack {
+                ResponseCurveView(preset: eq.current)
+                    .opacity(eq.isEnabled ? 1 : 0.3)
+                bandSliders
+            }
+            .frame(height: 190)
+            footer
+            if showingMore { moreOptions }
+        }
+        .padding(14)
+        .frame(width: 460)
+        .sheet(isPresented: $showingSave) { savePresetSheet }
+    }
+
+    // MARK: Header
+
+    private var header: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Equalizer").font(.headline)
+                Label(eq.activeDevice?.name ?? "No output", systemImage: "hifispeaker")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer()
+            Toggle("", isOn: Binding(get: { eq.isEnabled }, set: { eq.isEnabled = $0 }))
+                .toggleStyle(.switch)
+                .labelsHidden()
+                .help(eq.isEnabled ? "Turn equalizer off (bypass)" : "Turn equalizer on")
+        }
+    }
+
+    private func errorBanner(_ text: String) -> some View {
+        HStack(alignment: .top) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
+            Text(text).font(.caption).fixedSize(horizontal: false, vertical: true)
+            Spacer()
+            Button("Retry") { eq.restartEngine() }.controlSize(.small)
+        }
+        .padding(8)
+        .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+    }
+
+    // MARK: Presets
+
+    private var presetRow: some View {
+        HStack {
+            Menu {
+                Section("Built-in") {
+                    ForEach(EQPreset.builtIns) { preset in
+                        Button(preset.name) { eq.apply(preset) }
+                    }
+                }
+                if !eq.settings.userPresets.isEmpty {
+                    Section("My presets") {
+                        ForEach(eq.settings.userPresets) { preset in
+                            Button(preset.name) { eq.apply(preset) }
+                        }
+                    }
+                }
+                Divider()
+                Button("Save current as…") {
+                    newPresetName = eq.current.isBuiltIn ? "" : eq.current.name
+                    showingSave = true
+                }
+                if !eq.current.isBuiltIn, !eq.isModified,
+                   let preset = eq.settings.userPresets.first(where: { $0.id == eq.current.id }) {
+                    Button("Delete “\(preset.name)”", role: .destructive) { eq.deletePreset(preset) }
+                }
+            } label: {
+                Text(eq.isModified ? "\(eq.current.name) (edited)" : eq.current.name)
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+
+            Spacer()
+
+            if let device = eq.activeDevice {
+                Button {
+                    eq.bindCurrentPresetToActiveDevice()
+                } label: {
+                    let bound = eq.profilePresetName(for: device) == eq.current.name && !eq.isModified
+                    Label(bound ? "Saved for this device" : "Use for this device",
+                          systemImage: bound ? "checkmark.circle.fill" : "pin")
+                }
+                .buttonStyle(.borderless)
+                .font(.caption)
+                .disabled(eq.isModified)
+                .help(eq.isModified ? "Save the preset first" : "Auto-apply this preset when \(device.name) is the output")
+            }
+        }
+    }
+
+    // MARK: Sliders
+
+    private var bandSliders: some View {
+        HStack(spacing: 0) {
+            ForEach(eq.current.bands) { band in
+                BandSliderView(band: band)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .disabled(!eq.isEnabled)
+    }
+
+    // MARK: Footer
+
+    private var footer: some View {
+        HStack(spacing: 10) {
+            Text("Preamp").font(.caption)
+            Slider(value: Binding(get: { eq.current.preamp }, set: { eq.setPreamp($0) }),
+                   in: EQLimits.preampRange)
+                .frame(width: 140)
+            Text(String(format: "%+.1f dB", eq.current.preamp))
+                .font(.caption.monospacedDigit())
+                .frame(width: 56, alignment: .leading)
+            Button("Auto") { eq.autoPreamp() }
+                .controlSize(.small)
+                .help("Lower the preamp just enough to prevent clipping")
+            Spacer()
+            Button { eq.resetBands() } label: { Image(systemName: "arrow.counterclockwise") }
+                .buttonStyle(.borderless)
+                .help("Reset all bands to 0 dB")
+            Button { withAnimation { showingMore.toggle() } } label: {
+                Image(systemName: showingMore ? "chevron.up" : "ellipsis.circle")
+            }
+            .buttonStyle(.borderless)
+            .help("More options")
+        }
+    }
+
+    private var moreOptions: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Divider()
+            Toggle("Switch presets automatically with output device",
+                   isOn: Binding(get: { eq.followDeviceProfiles }, set: { eq.followDeviceProfiles = $0 }))
+            Toggle("Launch at login",
+                   isOn: Binding(get: { eq.launchAtLogin }, set: { eq.launchAtLogin = $0 }))
+            HStack {
+                Spacer()
+                Button("Quit Equalizer") { NSApp.terminate(nil) }
+            }
+        }
+        .font(.callout)
+    }
+
+    private var savePresetSheet: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Save preset").font(.headline)
+            TextField("Name", text: $newPresetName)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit(save)
+            HStack {
+                Spacer()
+                Button("Cancel") { showingSave = false }
+                Button("Save", action: save)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(newPresetName.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+        .padding()
+        .frame(width: 280)
+    }
+
+    private func save() {
+        guard !newPresetName.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        eq.saveCurrent(as: newPresetName)
+        showingSave = false
+    }
+}
