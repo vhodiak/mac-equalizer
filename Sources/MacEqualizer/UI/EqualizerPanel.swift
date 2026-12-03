@@ -40,16 +40,19 @@ struct EqualizerPanel: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Equalizer").font(.headline)
-                Label(eq.activeDevice?.name ?? "No output", systemImage: "hifispeaker")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                HStack(spacing: 8) {
+                    Label(eq.activeDevice?.name ?? "No output", systemImage: "hifispeaker")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    devicePinButton
+                }
             }
             Spacer()
             Toggle("", isOn: Binding(get: { eq.isEnabled }, set: { eq.isEnabled = $0 }))
                 .toggleStyle(.switch)
                 .labelsHidden()
-                .help(eq.isEnabled ? "Turn equalizer off (bypass)" : "Turn equalizer on")
+                .help((eq.isEnabled ? "Turn equalizer off (bypass)" : "Turn equalizer on") + (eq.bypassShortcut.map { " – \($0)" } ?? ""))
         }
     }
 
@@ -98,19 +101,35 @@ struct EqualizerPanel: View {
 
             Spacer()
 
-            if let device = eq.activeDevice {
-                Button {
-                    eq.bindCurrentPresetToActiveDevice()
-                } label: {
-                    let bound = eq.profilePresetName(for: device) == eq.current.name && !eq.isModified
-                    Label(bound ? "Saved for this device" : "Use for this device",
-                          systemImage: bound ? "checkmark.circle.fill" : "pin")
-                }
-                .buttonStyle(.borderless)
-                .font(.caption)
-                .disabled(eq.isModified)
-                .help(eq.isModified ? "Save the preset first" : "Auto-apply this preset when \(device.name) is the output")
+            HStack(spacing: 10) {
+                Button { eq.undo() } label: { Image(systemName: "arrow.uturn.backward") }
+                    .keyboardShortcut("z", modifiers: .command)
+                    .disabled(!eq.canUndo)
+                    .help("Undo (⌘Z)")
+                Button { eq.redo() } label: { Image(systemName: "arrow.uturn.forward") }
+                    .keyboardShortcut("z", modifiers: [.command, .shift])
+                    .disabled(!eq.canRedo)
+                    .help("Redo (⇧⌘Z)")
+                abButton
             }
+            .buttonStyle(.borderless)
+        }
+    }
+
+    @ViewBuilder private var devicePinButton: some View {
+        if let device = eq.activeDevice {
+            let bound = eq.profilePresetName(for: device) == eq.current.name && !eq.isModified
+            Button {
+                eq.bindCurrentPresetToActiveDevice()
+            } label: {
+                Label(bound ? "Saved for this device" : "Use for this device",
+                      systemImage: bound ? "checkmark.circle.fill" : "pin")
+            }
+            .buttonStyle(.borderless)
+            .font(.caption)
+            .disabled(eq.isModified)
+            .fixedSize()
+            .help(eq.isModified ? "Save the preset first" : "Auto-apply this preset when \(device.name) is the output")
         }
     }
 
@@ -130,7 +149,7 @@ struct EqualizerPanel: View {
 
     private var footer: some View {
         HStack(spacing: 10) {
-            Text("Preamp").font(.caption)
+            Text("Preamp").font(.caption).fixedSize()
             Slider(value: Binding(get: { eq.current.preamp }, set: { eq.setPreamp($0) }),
                    in: EQLimits.preampRange)
                 .frame(width: 140)
@@ -139,6 +158,7 @@ struct EqualizerPanel: View {
                 .frame(width: 56, alignment: .leading)
             Button("Auto") { eq.autoPreamp() }
                 .controlSize(.small)
+                .fixedSize()
                 .help("Lower the preamp just enough to prevent clipping")
             Spacer()
             Button { eq.resetBands() } label: { Image(systemName: "arrow.counterclockwise") }
@@ -152,11 +172,45 @@ struct EqualizerPanel: View {
         }
     }
 
+    /// "A/B" when idle. While comparing: an A|B switch showing what you hear, and ✓ to keep it.
+    @ViewBuilder private var abButton: some View {
+        if let slot = eq.abSlot {
+            HStack(spacing: 4) {
+                Picker("Compare", selection: Binding(get: { slot }, set: { if $0 != slot { eq.toggleAB() } })) {
+                    Text("A").tag("A")
+                    Text("B").tag("B")
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .controlSize(.small)
+                .fixedSize()
+                .help("Hearing \(slot). Switch to compare (⌘B)")
+                Button { eq.endAB() } label: { Image(systemName: "checkmark.circle.fill") }
+                    .buttonStyle(.borderless)
+                    .help("Keep \(slot) and stop comparing")
+            }
+            // Hidden button keeps ⌘B working while comparing.
+            .background(Button("") { eq.toggleAB() }.keyboardShortcut("b", modifiers: .command).hidden())
+        } else {
+            Button("A/B") { eq.toggleAB() }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .fixedSize()
+                .keyboardShortcut("b", modifiers: .command)
+                .help("Compare: copy the current setting to B, tweak it, then switch back and forth (⌘B)")
+        }
+    }
+
     private var moreOptions: some View {
         VStack(alignment: .leading, spacing: 6) {
             Divider()
             Toggle("Switch presets automatically with output device",
                    isOn: Binding(get: { eq.followDeviceProfiles }, set: { eq.followDeviceProfiles = $0 }))
+            if let shortcut = eq.bypassShortcut {
+                Text("Turn the equalizer on/off from anywhere: \(shortcut)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             Toggle("Launch at login",
                    isOn: Binding(get: { eq.launchAtLogin }, set: { eq.launchAtLogin = $0 }))
             HStack {

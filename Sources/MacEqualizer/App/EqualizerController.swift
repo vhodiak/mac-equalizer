@@ -13,6 +13,10 @@ final class EqualizerController: ObservableObject {
     @Published private(set) var activeDevice: OutputDevice?
     @Published private(set) var lastError: String?
     @Published private(set) var isRunning = false
+    @Published private(set) var canUndo = false
+    @Published private(set) var canRedo = false
+    /// "A" or "B" while comparing, nil otherwise.
+    @Published private(set) var abSlot: String?
 
     private let logger = Logger(subsystem: "com.macequalizer.app", category: "Controller")
     private let store = SettingsStore()
@@ -20,6 +24,9 @@ final class EqualizerController: ObservableObject {
     private lazy var tap = SystemAudioTap(processor: processor)
     private let deviceMonitor = OutputDeviceMonitor()
     private var saveWorkItem: DispatchWorkItem?
+    private var history = EditHistory<EQPreset>()
+    private var ab = ABComparison<EQPreset>()
+    private var bypassHotKey: GlobalHotKey?
 
     init() {
         let loaded = store.load()
@@ -30,9 +37,17 @@ final class EqualizerController: ObservableObject {
             Task { @MainActor in self?.outputDeviceChanged() }
         }
         restartEngine()
+        bypassHotKey = GlobalHotKey(keyCode: GlobalHotKey.bypassKeyCode,
+                                    modifiers: GlobalHotKey.bypassModifiers) { [weak self] in
+            Task { @MainActor in self?.toggleEnabled() }
+        }
     }
 
     // MARK: - Enable / bypass
+
+    var bypassShortcut: String? { bypassHotKey == nil ? nil : GlobalHotKey.bypassDisplay }
+
+    func toggleEnabled() { isEnabled.toggle() }
 
     var isEnabled: Bool {
         get { settings.isEnabled }
@@ -62,6 +77,7 @@ final class EqualizerController: ObservableObject {
     }
 
     func setPreamp(_ preamp: Double) {
+        recordUndo()
         current.preamp = preamp.clamped(to: EQLimits.preampRange)
         edited()
     }
@@ -72,6 +88,8 @@ final class EqualizerController: ObservableObject {
     }
 
     func resetBands() {
+        recordUndo()
+        history.breakCoalescing()
         for i in current.bands.indices { current.bands[i].gain = 0 }
         current.preamp = 0
         edited()
@@ -79,6 +97,7 @@ final class EqualizerController: ObservableObject {
 
     private func mutateBand(_ id: UUID, _ change: (inout EQBand) -> Void) {
         guard let index = current.bands.firstIndex(where: { $0.id == id }) else { return }
+        recordUndo()
         change(&current.bands[index])
         edited()
     }
@@ -93,6 +112,15 @@ final class EqualizerController: ObservableObject {
     // MARK: - Presets
 
     func apply(_ preset: EQPreset) {
+        guard preset != current else { return }
+        history.breakCoalescing()
+        recordUndo()
+        history.breakCoalescing()
+        setCurrent(preset)
+    }
+
+    /// Replaces what is playing without touching undo history.
+    private func setCurrent(_ preset: EQPreset) {
         current = preset
         isModified = false
         settings.workingPreset = nil
@@ -102,7 +130,56 @@ final class EqualizerController: ObservableObject {
 
     func saveCurrent(as name: String) {
         let saved = settings.saveUserPreset(current, name: name)
-        apply(saved)
+        setCurrent(saved)
+    }
+
+    // MARK: - Undo / redo
+
+    private func recordUndo() {
+        history.willChange(from: current)
+        refreshHistoryFlags()
+    }
+
+    func undo() {
+        guard let previous = history.undo(current: current) else { return }
+        restore(previous)
+    }
+
+    func redo() {
+        guard let next = history.redo(current: current) else { return }
+        restore(next)
+    }
+
+    /// Restores a snapshot, keeping the "edited" marker accurate.
+    private func restore(_ preset: EQPreset) {
+        let saved = settings.preset(withID: preset.id)
+        current = preset
+        isModified = saved != preset
+        settings.workingPreset = isModified ? preset : nil
+        pushToProcessor()
+        scheduleSave()
+        refreshHistoryFlags()
+    }
+
+    private func refreshHistoryFlags() {
+        canUndo = history.canUndo
+        canRedo = history.canRedo
+    }
+
+    // MARK: - A/B comparison
+
+    /// Flips between two settings. The first press copies the current one into B,
+    /// so you can tweak B and flip back to hear the difference.
+    func toggleAB() {
+        let next = ab.toggle(current: current)
+        restore(next)
+        abSlot = ab.active.rawValue
+    }
+
+    /// Keeps what is playing and leaves A/B mode.
+    func endAB() {
+        ab.end()
+        abSlot = nil
     }
 
     func deletePreset(_ preset: EQPreset) {
