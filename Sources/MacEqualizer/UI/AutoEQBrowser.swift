@@ -58,7 +58,8 @@ final class AutoEQLibrary: ObservableObject {
 struct AutoEQBrowser: View {
     @EnvironmentObject private var eq: EqualizerController
     @StateObject private var library = AutoEQLibrary()
-    @Environment(\.dismiss) private var dismiss
+    /// Closes the browser (it is shown inline in the menu bar panel, not as a sheet).
+    let onClose: () -> Void
 
     @State private var query = ""
     @State private var selection: AutoEQ.Entry.ID?
@@ -110,14 +111,12 @@ struct AutoEQBrowser: View {
                         .lineLimit(1)
                 }
                 Spacer()
-                Button("Cancel") { dismiss() }
+                Button("Cancel", action: onClose)
                 Button(downloading ? "Installing…" : "Install") { install() }
                     .keyboardShortcut(.defaultAction)
                     .disabled(selection == nil || downloading)
             }
         }
-        .padding()
-        .frame(width: 400)
         .task { await library.load() }
     }
 
@@ -130,7 +129,7 @@ struct AutoEQBrowser: View {
             do {
                 let preset = try await library.fetchPreset(for: entry)
                 eq.addImported(preset, bindToActiveDevice: true)
-                dismiss()
+                onClose()
             } catch {
                 downloadError = "Couldn't download this profile: \(error.localizedDescription)"
             }

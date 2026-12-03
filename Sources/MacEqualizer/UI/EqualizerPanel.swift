@@ -20,6 +20,29 @@ struct EqualizerPanel: View {
     @State private var importError: String?
 
     var body: some View {
+        // Dialogs are shown inline instead of as sheets. A sheet on the
+        // menu bar window is a separate window: clicking inside it makes the
+        // menu bar window lose focus and close, taking the sheet with it.
+        Group {
+            if showingAutoEQ {
+                AutoEQBrowser { showingAutoEQ = false }
+            } else if showingSave {
+                savePresetSheet
+            } else {
+                mainContent
+            }
+        }
+        .padding(14)
+        .frame(width: 460)
+        .onAppear { eq.refreshPermission() }
+        .alert("Import failed", isPresented: Binding(get: { importError != nil }, set: { if !$0 { importError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(importError ?? "")
+        }
+    }
+
+    private var mainContent: some View {
         VStack(spacing: 12) {
             header
             if eq.permission == .denied || eq.permission == .notDetermined {
@@ -36,16 +59,6 @@ struct EqualizerPanel: View {
             .frame(height: 190)
             footer
             if showingMore { moreOptions }
-        }
-        .padding(14)
-        .frame(width: 460)
-        .onAppear { eq.refreshPermission() }
-        .sheet(isPresented: $showingSave) { savePresetSheet }
-        .sheet(isPresented: $showingAutoEQ) { AutoEQBrowser().environmentObject(eq) }
-        .alert("Import failed", isPresented: Binding(get: { importError != nil }, set: { if !$0 { importError = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(importError ?? "")
         }
     }
 
@@ -254,8 +267,6 @@ struct EqualizerPanel: View {
                     .disabled(newPresetName.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
-        .padding()
-        .frame(width: 280)
     }
 
     // MARK: Import / export
