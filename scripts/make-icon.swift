@@ -38,17 +38,19 @@ func render(size: Int) -> Data {
         barGradient.draw(in: NSBezierPath(roundedRect: bar, xRadius: barWidth / 2, yRadius: barWidth / 2), angle: 90)
     }
 
-    // Response curve over the bars.
+    // Response curve over the bars: a Catmull-Rom spline through the bar tops,
+    // so it stays smooth (no kinks) and still passes over every bar.
+    let points = gains.enumerated().map { i, g in
+        NSPoint(x: area.minX + (CGFloat(i) + 0.5) * slot, y: area.minY + area.height * g + s * 0.035)
+    }
     let curve = NSBezierPath()
-    for (i, g) in gains.enumerated() {
-        let p = NSPoint(x: area.minX + (CGFloat(i) + 0.5) * slot, y: area.minY + area.height * g + s * 0.035)
-        if i == 0 { curve.move(to: p) } else {
-            let prev = curve.currentPoint
-            let mid = NSPoint(x: (prev.x + p.x) / 2, y: (prev.y + p.y) / 2)
-            curve.curve(to: mid, controlPoint1: NSPoint(x: (prev.x + mid.x) / 2, y: prev.y),
-                        controlPoint2: NSPoint(x: (prev.x + mid.x) / 2, y: mid.y))
-            curve.line(to: p)
-        }
+    curve.move(to: points[0])
+    for i in 0..<(points.count - 1) {
+        let p0 = points[max(i - 1, 0)], p1 = points[i], p2 = points[i + 1]
+        let p3 = points[min(i + 2, points.count - 1)]
+        curve.curve(to: p2,
+                    controlPoint1: NSPoint(x: p1.x + (p2.x - p0.x) / 6, y: p1.y + (p2.y - p0.y) / 6),
+                    controlPoint2: NSPoint(x: p2.x - (p3.x - p1.x) / 6, y: p2.y - (p3.y - p1.y) / 6))
     }
     curve.lineWidth = max(1, s * 0.018)
     curve.lineCapStyle = .round
