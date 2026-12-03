@@ -230,3 +230,86 @@ private func isClose<T: FloatingPoint>(_ a: T, _ b: T, accuracy: T) -> Bool {
         #expect(!ab.isActive)
     }
 }
+
+@Suite struct AutoEQTests {
+    static let sony = """
+    Preamp: -6.1 dB
+    Filter 1: ON LSC Fc 105 Hz Gain -4.2 dB Q 0.70
+    Filter 2: ON PK Fc 143 Hz Gain -5.2 dB Q 1.10
+    Filter 3: ON PK Fc 2289 Hz Gain 6.1 dB Q 1.57
+    Filter 4: ON PK Fc 56 Hz Gain 1.2 dB Q 1.19
+    Filter 5: ON PK Fc 5144 Hz Gain -3.2 dB Q 6.00
+    Filter 6: ON HSC Fc 10000 Hz Gain -1.0 dB Q 0.70
+    Filter 7: OFF PK Fc 407 Hz Gain 1.7 dB Q 3.14
+    """
+
+    @Test func parsesParametricEQ() throws {
+        let preset = try AutoEQ.parsePreset(Self.sony, name: "Sony WH-1000XM4")
+        #expect(preset.name == "Sony WH-1000XM4")
+        #expect(preset.preamp == -6.1)
+        #expect(preset.bands.count == 6)  // OFF filter skipped
+        #expect(preset.bands.map(\.frequency) == [56, 105, 143, 2289, 5144, 10000])  // sorted
+        #expect(preset.bands[1].type == .lowShelf)
+        #expect(preset.bands[1].gain == -4.2)
+        #expect(preset.bands[1].q == 0.70)
+        #expect(preset.bands.last?.type == .highShelf)
+        #expect(!preset.isBuiltIn)
+    }
+
+    @Test func handlesWindowsLineEndingsAndClampsValues() throws {
+        let text = "Preamp: -30 dB\r\nFilter 1: ON PK Fc 30000 Hz Gain 20 dB Q 50\r\n"
+        let preset = try AutoEQ.parsePreset(text, name: "x")
+        #expect(preset.preamp == EQLimits.preampRange.lowerBound)
+        #expect(preset.bands[0].frequency == EQLimits.frequencyRange.upperBound)
+        #expect(preset.bands[0].gain == EQLimits.gainRange.upperBound)
+        #expect(preset.bands[0].q == EQLimits.qRange.upperBound)
+    }
+
+    @Test func rejectsTextWithoutFilters() {
+        #expect(throws: AutoEQ.ParseError.noFilters) { try AutoEQ.parsePreset("hello", name: "x") }
+    }
+
+    @Test func parsesIndexAndBuildsURL() throws {
+        let md = """
+        # Index
+        - [Sony WH-1000XM4](./oratory1990/over-ear/Sony%20WH-1000XM4) by oratory1990
+        - [Sony WH-1000XM4 (ANC Off)](./HypetheSonics/over-ear/Sony%20WH-1000XM4%20(ANC%20Off)) by HypetheSonics
+        - [Apple AirPods Pro](./crinacle/GRAS%2043AG-7%20in-ear/Apple%20AirPods%20Pro) by crinacle on GRAS 43AG-7
+        """
+        let entries = AutoEQ.parseIndex(md)
+        #expect(entries.count == 3)
+        #expect(entries[1].name == "Sony WH-1000XM4 (ANC Off)")
+        #expect(entries[2].source == "crinacle on GRAS 43AG-7")
+        #expect(entries[0].parametricEQURL?.absoluteString ==
+                "https://raw.githubusercontent.com/jaakkopasanen/AutoEq/master/results/oratory1990/over-ear/Sony%20WH-1000XM4/Sony%20WH-1000XM4%20ParametricEQ.txt")
+        #expect(AutoEQ.search(entries, query: "sony anc").map(\.name) == ["Sony WH-1000XM4 (ANC Off)"])
+        #expect(AutoEQ.search(entries, query: "airpods crinacle").count == 1)
+    }
+
+    @Test func presetFileRoundTripAndAutoEQFallback() throws {
+        let original = EQPreset.builtIns[1]
+        let imported = try PresetFile.importPreset(from: PresetFile.export(original), suggestedName: "ignored")
+        #expect(imported.name == original.name)
+        #expect(imported.bands.map(\.gain) == original.bands.map(\.gain))
+        #expect(imported.id != original.id)
+        #expect(!imported.isBuiltIn)
+
+        let fromText = try PresetFile.importPreset(from: Data(Self.sony.utf8), suggestedName: "Sony")
+        #expect(fromText.name == "Sony")
+        #expect(fromText.bands.count == 6)
+
+        #expect(throws: PresetFile.ImportError.self) {
+            try PresetFile.importPreset(from: Data("{}".utf8), suggestedName: "x")
+        }
+    }
+
+    @Test func importedNamesStayUnique() {
+        var settings = EQSettings()
+        let a = settings.addUserPreset(EQPreset.builtIns[1])   // "Bass Boost" is a built-in name
+        let b = settings.addUserPreset(EQPreset.builtIns[1])
+        #expect(a.name == "Bass Boost 2")
+        #expect(b.name == "Bass Boost 3")
+        #expect(a.id != EQPreset.builtIns[1].id && a.id != b.id)
+        #expect(settings.userPresets.count == 2)
+    }
+}

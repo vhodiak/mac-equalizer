@@ -1,5 +1,7 @@
+import AppKit
 import EQCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The whole UI: one compact popover from the menu bar.
 ///
@@ -14,6 +16,8 @@ struct EqualizerPanel: View {
     @State private var showingSave = false
     @State private var newPresetName = ""
     @State private var showingMore = false
+    @State private var showingAutoEQ = false
+    @State private var importError: String?
 
     var body: some View {
         VStack(spacing: 12) {
@@ -32,6 +36,12 @@ struct EqualizerPanel: View {
         .padding(14)
         .frame(width: 460)
         .sheet(isPresented: $showingSave) { savePresetSheet }
+        .sheet(isPresented: $showingAutoEQ) { AutoEQBrowser().environmentObject(eq) }
+        .alert("Import failed", isPresented: Binding(get: { importError != nil }, set: { if !$0 { importError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(importError ?? "")
+        }
     }
 
     // MARK: Header
@@ -84,6 +94,10 @@ struct EqualizerPanel: View {
                         }
                     }
                 }
+                Divider()
+                Button("Headphone profiles (AutoEQ)…") { showingAutoEQ = true }
+                Button("Import preset…") { importPreset() }
+                Button("Export current…") { exportPreset() }
                 Divider()
                 Button("Save current as…") {
                     newPresetName = eq.current.isBuiltIn ? "" : eq.current.name
@@ -237,6 +251,42 @@ struct EqualizerPanel: View {
         }
         .padding()
         .frame(width: 280)
+    }
+
+    // MARK: Import / export
+
+    private func importPreset() {
+        NSApp.activate(ignoringOtherApps: true)
+        let panel = NSOpenPanel()
+        panel.title = "Import preset"
+        panel.message = "Choose an .eqpreset file or an AutoEQ ParametricEQ.txt"
+        panel.allowedContentTypes = [UTType(filenameExtension: PresetFile.fileExtension) ?? .json, .json, .plainText]
+        panel.allowsMultipleSelection = true
+        guard panel.runModal() == .OK else { return }
+        for url in panel.urls {
+            do {
+                let data = try Data(contentsOf: url)
+                let name = url.deletingPathExtension().lastPathComponent
+                    .replacingOccurrences(of: " ParametricEQ", with: "")
+                eq.addImported(try PresetFile.importPreset(from: data, suggestedName: name))
+            } catch {
+                importError = "\(url.lastPathComponent): \(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func exportPreset() {
+        NSApp.activate(ignoringOtherApps: true)
+        let panel = NSSavePanel()
+        panel.title = "Export preset"
+        panel.nameFieldStringValue = "\(eq.current.name).\(PresetFile.fileExtension)"
+        panel.allowedContentTypes = [UTType(filenameExtension: PresetFile.fileExtension) ?? .json]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try PresetFile.export(eq.current).write(to: url, options: .atomic)
+        } catch {
+            importError = error.localizedDescription
+        }
     }
 
     private func save() {
