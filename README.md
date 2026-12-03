@@ -34,6 +34,12 @@ scripts/test.sh               # з повним Xcode це просто `swift t
 
 Скрипт потрібен, коли встановлені лише Command Line Tools: XCTest там немає, а SwiftPM не додає шлях до `Testing.framework`, тож скрипт передає його явно.
 
+Встановити або оновити до останньої версії з `main` (у /Applications, з перезапуском):
+
+```bash
+scripts/install.sh
+```
+
 DMG-інсталятор:
 
 ```bash
