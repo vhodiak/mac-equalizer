@@ -15,7 +15,10 @@ enum AudioCapturePermission {
     private static let service = "kTCCServiceAudioCapture" as CFString
 
     private typealias PreflightFn = @convention(c) (CFString, CFDictionary?) -> Int
-    private typealias RequestFn = @convention(c) (CFString, CFDictionary?, @convention(block) (Bool) -> Void) -> Void
+    // The block must be @escaping: TCC keeps it and calls it later, after the
+    // prompt is answered. Without @escaping, Swift traps with "non-escaping
+    // closure has escaped" as soon as TCC retains it.
+    private typealias RequestFn = @convention(c) (CFString, CFDictionary?, @escaping @convention(block) (Bool) -> Void) -> Void
 
     private static let tcc: UnsafeMutableRawPointer? =
         dlopen("/System/Library/PrivateFrameworks/TCC.framework/Versions/A/TCC", RTLD_NOW)
