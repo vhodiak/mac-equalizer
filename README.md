@@ -1,3 +1,34 @@
 # Equalizer for macOS
 
-System-wide equalizer for macOS (menu bar app).
+Системний еквалайзер для macOS у menu bar. Обробляє звук усіх програм через Core Audio process taps, без віртуальних драйверів.
+
+- 10 смуг (31 Гц–16 кГц, ±12 дБ) з параметричним режимом для кожної смуги
+- Preamp з кнопкою Auto проти кліпінгу
+- Вбудовані й власні пресети
+- Автоматичні профілі для різних виходів (AirPods, динаміки, ЦАП)
+
+Деталі: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Вимоги
+
+- macOS 14.4 Sonoma або новіша
+- Xcode 15.3+ (Swift 5.10)
+
+## Збірка та запуск
+
+```bash
+scripts/build-app.sh          # збирає build/Equalizer.app
+open build/Equalizer.app
+```
+
+При першому запуску macOS попросить дозвіл на запис системного аудіо: **System Settings › Privacy & Security › Screen & System Audio Recording**. Звук обробляється локально і нікуди не записується.
+
+Тести ядра DSP (Swift Testing):
+
+```bash
+scripts/test.sh               # з повним Xcode це просто `swift test`
+```
+
+Скрипт потрібен, коли встановлені лише Command Line Tools: XCTest там немає, а SwiftPM не додає шлях до `Testing.framework`, тож скрипт передає його явно.
+
+Відкрити в Xcode: `open Package.swift`.
