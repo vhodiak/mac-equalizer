@@ -22,7 +22,11 @@ struct EqualizerPanel: View {
     var body: some View {
         VStack(spacing: 12) {
             header
-            if let error = eq.lastError { errorBanner(error) }
+            if eq.permission == .denied || eq.permission == .notDetermined {
+                PermissionOnboardingView()
+            } else if let error = eq.lastError {
+                errorBanner(error)
+            }
             presetRow
             ZStack {
                 ResponseCurveView(preset: eq.current)
@@ -35,6 +39,7 @@ struct EqualizerPanel: View {
         }
         .padding(14)
         .frame(width: 460)
+        .onAppear { eq.refreshPermission() }
         .sheet(isPresented: $showingSave) { savePresetSheet }
         .sheet(isPresented: $showingAutoEQ) { AutoEQBrowser().environmentObject(eq) }
         .alert("Import failed", isPresented: Binding(get: { importError != nil }, set: { if !$0 { importError = nil } })) {

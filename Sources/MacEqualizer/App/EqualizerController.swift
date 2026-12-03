@@ -13,6 +13,7 @@ final class EqualizerController: ObservableObject {
     @Published private(set) var activeDevice: OutputDevice?
     @Published private(set) var lastError: String?
     @Published private(set) var isRunning = false
+    @Published private(set) var permission: AudioCapturePermission.Status = AudioCapturePermission.status
     @Published private(set) var canUndo = false
     @Published private(set) var canRedo = false
     /// "A" or "B" while comparing, nil otherwise.
@@ -246,6 +247,16 @@ final class EqualizerController: ObservableObject {
             return
         }
         activeDevice = device
+
+        // Never start the tap without permission: it would mute all system audio.
+        permission = AudioCapturePermission.status
+        logger.info("System audio permission: \(String(describing: self.permission), privacy: .public)")
+        if permission == .denied || permission == .notDetermined {
+            tap.stop()
+            isRunning = false
+            return
+        }
+
         do {
             try tap.start(on: device)
             lastError = nil
@@ -255,6 +266,26 @@ final class EqualizerController: ObservableObject {
         }
         isRunning = tap.isRunning
         pushToProcessor()
+    }
+
+    /// Asks for System Audio Recording access, or opens System Settings if it was denied.
+    func requestPermission() {
+        switch AudioCapturePermission.status {
+        case .notDetermined:
+            AudioCapturePermission.request { [weak self] _ in self?.refreshPermission() }
+        case .denied:
+            AudioCapturePermission.openSystemSettings()
+        case .authorized, .unknown:
+            refreshPermission()
+        }
+    }
+
+    /// Re-checks permission (e.g. when the panel opens) and starts audio once granted.
+    func refreshPermission() {
+        permission = AudioCapturePermission.status
+        if (permission == .authorized || permission == .unknown) && !isRunning {
+            restartEngine()
+        }
     }
 
     func shutdown() {
